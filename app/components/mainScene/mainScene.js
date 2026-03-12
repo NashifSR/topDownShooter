@@ -1,4 +1,3 @@
-// src/scenes/MainScene.js
 import Phaser from "phaser";
 import InputHandler from "../utils/InputHandler";
 import PhysicsManager from "../utils/PhysicsManager";
@@ -13,8 +12,9 @@ export default class MainScene extends Phaser.Scene {
     }
 
     init(data) {
+        // Fallback config if data is missing
         this.playerConfig = data?.shipType ? data : {
-            shipType: "FRIGATE",
+            shipType: "FRIGATE_LIGHT",
             weapons: [],
             enemySpawnConfig: "RANDOM",
         };
@@ -23,11 +23,14 @@ export default class MainScene extends Phaser.Scene {
 
     create() {
         // --- 1. PHYSICAL BOUNDARIES ---
+        // Set the physics world size first
         this.physics.world.setBounds(0, 0, this.worldSize, this.worldSize);
+        
+        // Background setup
         this.backgroundManager = new BackgroundManager(this, this.worldSize);
 
         // --- 2. UNIFIED ENTITY GROUPS ---
-        // These MUST be initialized before spawning anything
+        // Groups must exist before spawners try to add to them
         this.ships = this.physics.add.group();
         this.bullets = this.physics.add.group({ runChildUpdate: true });
         this.aiControllers = [];
@@ -36,10 +39,12 @@ export default class MainScene extends Phaser.Scene {
         this.spawner = new EntitySpawner(this);
         this.physicsManager = new PhysicsManager(this);
         this.controls = new InputHandler(this);
+        
+        // CRITICAL: Initialize CameraManager BEFORE spawning the player
+        // to ensure it is ready to receive the follow command
         this.cameraManager = new CameraManager(this);
 
         // --- 4. SPAWN PLAYER ---
-        // Note: spawnAnyShip returns the Sprite directly for easier scene tracking
         this.playerShip = this.spawnAnyShip(
             this.worldSize / 2, 
             this.worldSize / 2, 
@@ -48,13 +53,13 @@ export default class MainScene extends Phaser.Scene {
         );
 
         // --- 5. INITIALIZE PHYSICS ---
-        // Fix: PhysicsManager.setupCollisions now only needs the two groups
-        if (this.physicsManager.setupCollisions) {
+        if (this.physicsManager && this.physicsManager.setupCollisions) {
             this.physicsManager.setupCollisions(this.ships, this.bullets);
         }
 
         // --- 6. CAMERA SETUP ---
-        if (this.playerShip) {
+        // Tell the camera to track the ship and respect the world boundaries
+        if (this.playerShip && this.cameraManager) {
             this.cameraManager.startFollowing(this.playerShip, this.worldSize);
         }
 
@@ -66,6 +71,7 @@ export default class MainScene extends Phaser.Scene {
                 callbackScope: this,
                 loop: true
             });
+            // Initial wave
             this.spawnRandomWave();
         }
     }
@@ -75,16 +81,15 @@ export default class MainScene extends Phaser.Scene {
      * Extracts the ship sprite from the spawner's data object.
      */
     spawnAnyShip(x, y, statsKey, isPlayer = false) {
-        // Get the { ship, controller } object from spawner
         const data = this.spawner.createShip(x, y, statsKey, this.bullets, isPlayer);
         
         if (data && data.ship) {
             const ship = data.ship;
 
-            // Set team for PhysicsManager logic
+            // Set team for PhysicsManager collision logic
             ship.team = isPlayer ? 'PLAYER' : 'ENEMY';
 
-            // IMPORTANT: Add the Sprite (ship) to the group, not the 'data' object
+            // Add the Sprite to the physics group
             this.ships.add(ship);
             
             if (ship.body) {
@@ -92,12 +97,12 @@ export default class MainScene extends Phaser.Scene {
                 ship.body.setBounce(0.5);
             }
 
-            // Track AI if applicable
+            // Track AI Controllers for the update loop
             if (data.controller) {
                 this.aiControllers.push(data.controller);
             }
 
-            return ship; // Return only the sprite to the Scene
+            return ship;
         }
         return null;
     }
@@ -109,7 +114,7 @@ export default class MainScene extends Phaser.Scene {
         const randomKey = shipKeys[Phaser.Math.Between(0, shipKeys.length - 1)];
         
         const angle = Math.random() * Math.PI * 2;
-        const radius = 2000;
+        const radius = 2200; // Distance from player to spawn
         
         const spawnX = Phaser.Math.Clamp(this.playerShip.x + Math.cos(angle) * radius, 500, this.worldSize - 500);
         const spawnY = Phaser.Math.Clamp(this.playerShip.y + Math.sin(angle) * radius, 500, this.worldSize - 500);
@@ -118,26 +123,32 @@ export default class MainScene extends Phaser.Scene {
     }
 
     update(time, delta) {
+        // 1. Guard against dead/missing player
         if (!this.playerShip?.active || this.playerShip.isDead) return;
 
-        // 1. Process Human Inputs
+        // 2. Process Human Inputs
         const input = this.controls.getInputs();
-        this.playerShip.execute({
-            thrust: input.thrusting,
-            turnDir: input.turnDir,
-            aimPoint: input.aimPoint,
-            fire: input.isFiring,
-        }, time);
+        if (this.playerShip.execute) {
+            this.playerShip.execute({
+                thrust: input.thrusting,
+                turnDir: input.turnDir,
+                aimPoint: input.aimPoint,
+                fire: input.isFiring,
+            }, time, delta);
+        }
 
-        // 2. Process AI Controllers
+        // 3. Process AI Controllers
         this.aiControllers = this.aiControllers.filter(ai => ai.ship?.active && !ai.ship.isDead);
         this.aiControllers.forEach(ai => {
-            ai.update(this.playerShip, time);
+            ai.update(this.playerShip, time, delta);
         });
 
-        // 3. System Updates
-        this.cameraManager.update();
-        if (this.backgroundManager) {
+        // 4. Update Camera & Visual Systems
+        if (this.cameraManager) {
+            this.cameraManager.update();
+        }
+        
+        if (this.backgroundManager && this.cameras.main) {
             this.backgroundManager.update(this.cameras.main);
         }
     }

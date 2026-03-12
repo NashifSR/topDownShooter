@@ -7,49 +7,64 @@ export default class PhysicsManager {
 
     /**
      * UNIFIED COLLISION SETUP
-     * Accepts only two groups: all ships and all bullets.
-     * Logic is handled via the 'team' property assigned during spawning.
+     * Handles all physical interactions in the scene.
      */
     setupCollisions(ships, bullets) {
-        // 1. Bullets hitting Ships (Overlap)
+        // 1. Projectile Impacts (Overlap)
         this.scene.physics.add.overlap(bullets, ships, (bullet, ship) => {
-            // Friendly Fire Check: Only trigger hit if teams are different
+            // Friendly Fire Check
             if (bullet.ownerTeam !== ship.team) {
                 this.handleBulletHit(bullet, ship);
             }
         }, null, this);
 
-        // 2. Ships bumping into each other (Collider)
+        // 2. Ship-to-Ship Collisions (Collider)
         this.scene.physics.add.collider(ships, ships, (shipA, shipB) => {
-            if (shipA.handleImpact) shipA.handleImpact(shipB);
-            if (shipB.handleImpact) shipB.handleImpact(shipA);
+            // Calculate how hard the hit was based on relative velocity
+            const impactVelocity = new Phaser.Math.Vector2(
+                shipA.body.velocity.x - shipB.body.velocity.x,
+                shipA.body.velocity.y - shipB.body.velocity.y
+            ).length();
+
+            // Ships handle their own reaction (visual shake, damage, etc.)
+            if (shipA.handleImpact) shipA.handleImpact(shipB, impactVelocity);
+            if (shipB.handleImpact) shipB.handleImpact(shipA, impactVelocity);
         }, null, this);
     }
 
+    /**
+     * Handles damage and momentum transfer from projectiles.
+     */
     handleBulletHit(bullet, ship) {
-        // Basic safety checks
         if (!bullet.active || !ship.active || ship.isDead) return;
 
         if (ship.body) {
             const angle = bullet.rotation;
-            
-            // "Kickback" effect
-            const kick = (bullet.knockbackForce || 50) * 12;
+            const shipMass = ship.body.mass || 1;
 
-            // Kill current acceleration momentarily for a punchy impact feel
-            ship.body.setAcceleration(0, 0);
+            // --- WEIGHT-BASED KICKBACK ---
+            // Formula: (Force / Mass) = Acceleration
+            // Massive ships effectively ignore the momentum of small projectiles.
+            const baseKick = (bullet.knockbackForce || 50) * 15;
+            const dynamicKick = baseKick / shipMass;
 
-            // Apply the physics impulse
-            ship.body.velocity.x += Math.cos(angle) * kick;
-            ship.body.velocity.y += Math.sin(angle) * kick;
-            
-            // Trigger damage logic on the ship
+            // Briefly stall ship engines for a "stunned" impact feel
+            // Only if the impact is significant relative to weight
+            if (dynamicKick > 2) {
+                ship.body.setAcceleration(0, 0);
+            }
+
+            // Apply the velocity impulse
+            ship.body.velocity.x += Math.cos(angle) * dynamicKick;
+            ship.body.velocity.y += Math.sin(angle) * dynamicKick;
+
+            // Trigger damage
             if (ship.takeDamage) {
                 ship.takeDamage(bullet.damageAmount || 10);
             }
         }
 
-        // Remove the bullet
+        // Projectile cleanup
         bullet.destroy();
     }
 }

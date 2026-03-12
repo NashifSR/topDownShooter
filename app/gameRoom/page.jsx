@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 
 // --- DATA SOURCES ---
@@ -7,7 +7,6 @@ import { EMPIRE_SHIP_STATS } from '../components/entities/shipVariants/empireShi
 import { EMPIRE_WEAPON_STATS } from '../components/entities/weaponVariants/empireWeaponData';
 
 const StatBar = ({ label, value, max, color, inverse = false }) => {
-  // For Radius, smaller is better, so we inverse the bar logic
   const percentage = Math.min(100, (value / max) * 100);
   const displayWidth = inverse ? 100 - percentage : percentage;
 
@@ -27,7 +26,7 @@ const StatBar = ({ label, value, max, color, inverse = false }) => {
 
 const PhaserGame = dynamic(() => import('../components/PhaserContainer'), { 
   ssr: false,
-  loading: () => <div className="w-[800px] h-[600px] bg-black flex items-center justify-center text-cyan-500 animate-pulse uppercase tracking-widest">Establishing Neural Uplink...</div>
+  loading: () => <div className="w-full h-full bg-black flex items-center justify-center text-cyan-500 animate-pulse uppercase tracking-widest">Establishing Neural Uplink...</div>
 });
 
 const GameRoom = () => {
@@ -37,6 +36,16 @@ const GameRoom = () => {
   const [selectedShip, setSelectedShip] = useState(shipKeys[0] || 'FRIGATE_LIGHT');
   const [loadout, setLoadout] = useState([]);
   const [spawnMode, setSpawnMode] = useState('RANDOM');
+
+  // Logic to prevent body scroll when game is active
+  useEffect(() => {
+    if (gameStarted) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+    return () => { document.body.style.overflow = 'unset'; };
+  }, [gameStarted]);
 
   const shipInfo = useMemo(() => {
     return EMPIRE_SHIP_STATS[selectedShip] || EMPIRE_SHIP_STATS[shipKeys[0]];
@@ -59,28 +68,39 @@ const GameRoom = () => {
     }
   };
 
+  // --- FULLSCREEN GAME UI ---
   if (gameStarted) {
     return (
-      <main className="flex min-h-screen bg-black items-center justify-center p-4">
-        <div className="relative border-2 border-cyan-900 rounded-xl overflow-hidden shadow-[0_0_50px_rgba(0,100,255,0.2)]">
+      <main className="fixed inset-0 w-screen h-screen bg-black overflow-hidden z-[9999]">
+        {/* The Phaser Container needs to be told to fill the space */}
+        <div className="w-full h-full relative">
           <PhaserGame 
             shipType={selectedShip} 
             weapons={loadout} 
             enemySpawnConfig={spawnMode} 
           />
-          <button 
-            onClick={() => setGameStarted(false)}
-            className="absolute top-4 right-4 bg-red-900/80 text-white px-4 py-2 rounded font-bold border border-red-500 hover:bg-red-600 z-50 transition-all text-[10px] uppercase tracking-tighter"
-          >
-            Abort Mission
-          </button>
+          
+          {/* Minimalist Overlay UI */}
+          <div className="absolute top-0 left-0 w-full p-6 flex justify-between items-start pointer-events-none">
+            <div className="bg-black/60 border border-cyan-900/50 p-3 backdrop-blur-md rounded text-cyan-500 text-[10px] tracking-widest uppercase">
+              System: Online | Sector: 0-14
+            </div>
+            
+            <button 
+              onClick={() => setGameStarted(false)}
+              className="pointer-events-auto bg-red-950/40 hover:bg-red-600 text-red-500 hover:text-white px-4 py-2 rounded border border-red-900 transition-all text-[10px] font-bold uppercase tracking-widest"
+            >
+              Terminate Session
+            </button>
+          </div>
         </div>
       </main>
     );
   }
 
+  // --- DRY DOCK UI (MENU) ---
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-[#020205] p-4 font-mono text-cyan-400 selection:bg-cyan-500/30">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[#020205] p-4 font-mono text-cyan-400">
       <div className="mb-8 text-center">
         <h1 className="text-4xl tracking-[0.2em] font-bold bg-clip-text text-transparent bg-gradient-to-b from-cyan-100 to-cyan-600 uppercase">
           Dry Dock: Station 14
@@ -96,18 +116,18 @@ const GameRoom = () => {
             <span>01. HULL SELECTION</span>
             <span className="text-[10px] text-cyan-600 tracking-tighter">{shipInfo?.type}</span>
           </h2>
-          <div className="grid grid-cols-2 gap-2 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
+          <div className="grid grid-cols-2 gap-2 max-h-[250px] overflow-y-auto pr-2">
             {shipKeys.map(key => (
               <button
                 key={key}
                 onClick={() => { setSelectedShip(key); setLoadout([]); }}
                 className={`p-3 rounded border transition-all text-left group ${
                   selectedShip === key 
-                  ? 'border-cyan-400 bg-cyan-950/40 shadow-[inset_0_0_10px_rgba(0,255,255,0.1)]' 
+                  ? 'border-cyan-400 bg-cyan-950/40' 
                   : 'border-slate-800 bg-black/40 opacity-60 hover:opacity-100 hover:border-slate-600'
                 }`}
               >
-                <div className="font-bold text-[11px] truncate uppercase group-hover:text-cyan-200">{EMPIRE_SHIP_STATS[key].name}</div>
+                <div className="font-bold text-[11px] truncate uppercase">{EMPIRE_SHIP_STATS[key].name}</div>
                 <div className="flex justify-between text-[8px] text-slate-500 uppercase mt-1">
                   <span>Armor: {EMPIRE_SHIP_STATS[key].armor}</span>
                   <span>Mass: {EMPIRE_SHIP_STATS[key].mass}t</span>
@@ -117,10 +137,9 @@ const GameRoom = () => {
           </div>
 
           {shipInfo && (
-            <div className="mt-4 space-y-2 bg-black/40 p-4 rounded border border-cyan-900/20 shadow-inner">
+            <div className="mt-4 space-y-2 bg-black/40 p-4 rounded border border-cyan-900/20">
               <StatBar label="Hull HP" value={shipInfo.maxHealth} max={100000} color="bg-slate-400" />
               <StatBar label="Max Vel" value={shipInfo.maxVelocity} max={450} color="bg-cyan-500" />
-              {/* Radius Stat: Smaller is better (inverse bar) */}
               <StatBar label="Turn Arc" value={shipInfo.turnRadius} max={2000} color="bg-indigo-500" inverse={true} />
               <StatBar label="RCS Spin" value={shipInfo.spinSpeed} max={60} color="bg-amber-500" />
             </div>
@@ -137,7 +156,7 @@ const GameRoom = () => {
             </span>
           </div>
           
-          <div className="grid grid-cols-2 gap-2 mb-4 max-h-[180px] overflow-y-auto pr-2 custom-scrollbar">
+          <div className="grid grid-cols-2 gap-2 mb-4 max-h-[180px] overflow-y-auto">
             {Object.keys(EMPIRE_WEAPON_STATS).map(wKey => {
               const weapon = EMPIRE_WEAPON_STATS[wKey];
               const cost = weapon.cost || 1;
@@ -148,7 +167,7 @@ const GameRoom = () => {
                   key={wKey}
                   onClick={() => addWeapon(wKey)}
                   disabled={isDisabled}
-                  className="bg-black/40 p-2 rounded border border-slate-800 hover:border-cyan-500 disabled:opacity-20 transition-all text-left active:scale-95"
+                  className="bg-black/40 p-2 rounded border border-slate-800 hover:border-cyan-500 disabled:opacity-20 transition-all text-left"
                 >
                   <div className="text-[9px] font-bold uppercase truncate">{weapon.name || wKey}</div>
                   <div className="flex justify-between text-[7px] text-slate-500 mt-1">
@@ -162,7 +181,7 @@ const GameRoom = () => {
 
           <div className="bg-black/60 p-3 rounded min-h-[80px] border border-cyan-900/30 flex flex-wrap gap-2 content-start shadow-inner">
             {loadout.map((wKey, i) => (
-              <div key={i} className="group bg-cyan-950/50 border border-cyan-700 text-cyan-200 text-[8px] px-2 py-1 rounded flex items-center gap-1 hover:border-red-500 transition-colors">
+              <div key={i} className="group bg-cyan-950/50 border border-cyan-700 text-cyan-200 text-[8px] px-2 py-1 rounded flex items-center gap-1 hover:border-red-500">
                 {wKey.replace(/_/g, ' ')}
                 <button 
                   onClick={() => setLoadout(loadout.filter((_, idx) => idx !== i))} 
@@ -183,13 +202,10 @@ const GameRoom = () => {
             <button
               onClick={() => setSpawnMode('RANDOM')}
               className={`p-4 rounded border transition-all text-center ${
-                spawnMode === 'RANDOM' 
-                ? 'border-cyan-400 bg-cyan-950 shadow-[0_0_15px_rgba(0,255,255,0.1)]' 
-                : 'border-slate-800 bg-black/40 opacity-60 hover:opacity-100 hover:border-slate-600'
+                spawnMode === 'RANDOM' ? 'border-cyan-400 bg-cyan-950' : 'border-slate-800 bg-black/40 opacity-60'
               }`}
             >
-              <div className="text-[10px] font-black tracking-widest">WAVE RESPONSE</div>
-              <div className="text-[8px] text-slate-500 mt-1 uppercase">Endless Combat</div>
+              <div className="text-[10px] font-black tracking-widest uppercase">WAVE RESPONSE</div>
             </button>
 
             {shipKeys.slice(0, 3).map(key => (
@@ -197,13 +213,10 @@ const GameRoom = () => {
                 key={key}
                 onClick={() => setSpawnMode(key)}
                 className={`p-4 rounded border transition-all text-center ${
-                  spawnMode === key 
-                  ? 'border-cyan-400 bg-cyan-950 shadow-[0_0_15px_rgba(0,255,255,0.1)]' 
-                  : 'border-slate-800 bg-black/40 opacity-60 hover:opacity-100 hover:border-slate-600'
+                  spawnMode === key ? 'border-cyan-400 bg-cyan-950' : 'border-slate-800 bg-black/40 opacity-60'
                 }`}
               >
                 <div className="text-[10px] font-black tracking-widest truncate uppercase">TARGET: {key}</div>
-                <div className="text-[8px] text-slate-500 mt-1 uppercase">Tactical Sim</div>
               </button>
             ))}
           </div>
@@ -214,7 +227,7 @@ const GameRoom = () => {
         onClick={() => setGameStarted(true)}
         className="mt-8 group relative px-24 py-5 overflow-hidden rounded-full transition-all active:scale-95"
       >
-        <div className="absolute inset-0 bg-gradient-to-r from-cyan-600 to-blue-600 group-hover:from-cyan-400 group-hover:to-blue-400 transition-all shadow-[0_0_30px_rgba(0,150,255,0.4)]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-cyan-600 to-blue-600 shadow-[0_0_30px_rgba(0,150,255,0.4)]" />
         <span className="relative text-black font-black text-xl tracking-[0.5em] uppercase">Engage</span>
       </button>
     </main>

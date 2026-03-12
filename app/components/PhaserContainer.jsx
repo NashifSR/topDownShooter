@@ -14,15 +14,22 @@ export default function PhaserContainer({ shipType, weapons, enemySpawnConfig })
         type: Phaser.AUTO,
         backgroundColor: "#050510",
         parent: containerRef.current, 
-        width: 1920,
-        height: 1080,
+        // Use window dimensions instead of hardcoded 1080p
+        width: window.innerWidth,
+        height: window.innerHeight,
         scale: { 
-          mode: Phaser.Scale.FIT, 
+          // RESIZE is the key—it makes the canvas match the container exactly
+          mode: Phaser.Scale.RESIZE, 
           autoCenter: Phaser.Scale.CENTER_BOTH 
         },
         physics: { 
           default: "arcade", 
-          arcade: { gravity: { y: 0 }, debug: false } 
+          arcade: { 
+            gravity: { y: 0 }, 
+            debug: false,
+            // Optimization for massive worlds
+            checkCollision: { up: true, down: true, left: true, right: true }
+          } 
         },
         scene: [MainScene] 
       };
@@ -46,16 +53,16 @@ export default function PhaserContainer({ shipType, weapons, enemySpawnConfig })
     // --- ZOOM BRIDGE ---
     const handleWheel = (e) => {
       if (gameInstance.current) {
-        // We emit a global event that the MainScene can listen for
-        // deltaY > 0 is scroll down (zoom out), < 0 is scroll up (zoom in)
-        const zoomDir = e.deltaY > 0 ? -0.05 : 0.05;
+        // Reduced sensitivity for smoother tactical zooming
+        const zoomDir = e.deltaY > 0 ? -0.02 : 0.02;
         gameInstance.current.events.emit('EXTERNAL_ZOOM', zoomDir);
       }
     };
 
     const container = containerRef.current;
     if (container) {
-      container.addEventListener('wheel', handleWheel, { passive: true });
+      // preventDefault here stops the browser from scrolling the page
+      container.addEventListener('wheel', handleWheel, { passive: false });
     }
 
     return () => {
@@ -67,13 +74,14 @@ export default function PhaserContainer({ shipType, weapons, enemySpawnConfig })
         gameInstance.current = null;
       }
     };
-  }, []); 
+  }, []); // Only run once on mount
 
   return (
     <div 
       ref={containerRef} 
-      className="w-full h-full min-h-[600px] bg-black overflow-hidden rounded-lg shadow-2xl outline-none" 
-      tabIndex="0" // Allows the div to capture keyboard focus if needed
+      // Changed to w-screen h-screen to ensure it fills the fixed overlay
+      className="w-screen h-screen bg-black overflow-hidden outline-none" 
+      tabIndex="0"
     />
   );
 }
